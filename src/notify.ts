@@ -79,11 +79,17 @@ async function main() {
     let message: string;
 
     if (events.length === 0) {
-      message = `📅 <b>Tomorrow's Schedule (${dateStr})</b>\n\n✨ No events scheduled! Enjoy your free day.`;
+      message = `📅 <b>Tomorrow's Schedule (${dateStr})</b>
+
+✨ No events scheduled! Enjoy your free day.`;
     } else {
-      message = `📅 <b>Tomorrow's Schedule (${dateStr})</b>\n\n`;
+      message = `📅 <b>Tomorrow's Schedule (${dateStr})</b>
+
+`;
       for (const event of events.slice(0, 15)) {
-        message += formatEvent(event, config.TIMEZONE) + "\n\n";
+        message += formatEvent(event, config.TIMEZONE) + "
+
+";
       }
       if (events.length > 15) {
         message += `... and ${events.length - 15} more event${events.length > 16 ? "s" : ""}.`;
@@ -114,17 +120,18 @@ function escapeHtml(text: string): string {
     .replace(/"/g, "&quot;");
 }
 
-function formatEvent(event: CalendarEvent, timezone: string): string {
+function formatEvent(event: CalendarEvent, userTimezone: string): string {
   const start = event.start.dateTime ? new Date(event.start.dateTime) : event.start.date ? new Date(event.start.date) : new Date();
   const end = event.end.dateTime ? new Date(event.end.dateTime) : event.end.date ? new Date(event.end.date) : new Date();
   const isAllDay = !event.start.dateTime;
   
   const timeStr = isAllDay 
     ? "🗓️ All day"
-    : `⏰ ${format(start, "HH:mm", { timeZone: timezone })} - ${format(end, "HH:mm", { timeZone: timezone })}`;
+    : `⏰ ${format(start, "HH:mm", { timeZone: userTimezone })} - ${format(end, "HH:mm", { timeZone: userTimezone })}`;
   
   const location = event.location ? ` 📍 ${escapeHtml(event.location)}` : "";
-  return `• <b>${escapeHtml(event.summary)}</b>\n  ${timeStr}${location}`;
+  return `• <b>${escapeHtml(event.summary)}</b>
+  ${timeStr}${location}`;
 }
 
 main();
