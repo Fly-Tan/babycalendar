@@ -87,9 +87,7 @@ async function main() {
 
 `;
       for (const event of events.slice(0, 15)) {
-        message += formatEvent(event, config.TIMEZONE) + "
-
-";
+        message += formatEvent(event, config.TIMEZONE) + "\n\n";
       }
       if (events.length > 15) {
         message += `... and ${events.length - 15} more event${events.length > 16 ? "s" : ""}.`;
