@@ -79,11 +79,11 @@ async function main() {
     let message: string;
 
     if (events.length === 0) {
-      message = `📅 <b>Tomorrow's Schedule (${dateStr})</b>
+      message = `📅 <b>Today's Schedule (${dateStr})</b>
 
 ✨ No events scheduled! Enjoy your free day.`;
     } else {
-      message = `📅 <b>Tomorrow's Schedule (${dateStr})</b>
+      message = `📅 <b>Today's Schedule (${dateStr})</b>
 
 `;
       for (const event of events.slice(0, 15)) {
