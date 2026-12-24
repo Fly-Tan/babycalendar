@@ -1,6 +1,8 @@
-import { google, calendar_v3 } from "googleapis";
+import { google } from "googleapis";
 import TelegramBot from "node-telegram-bot-api";
-import { format } from "date-fns-tz";
+import { formatInTimeZone } from "date-fns-tz";
+import { loadConfig } from "./config.js";
+import { getZonedDayRange, parseEventDate } from "./timezone.js";
 
 interface CalendarEvent {
   id: string;
@@ -13,24 +15,7 @@ interface CalendarEvent {
 }
 
 async function main() {
-  const config = {
-    TELEGRAM_BOT_TOKEN: process.env.TELEGRAM_BOT_TOKEN!,
-    TELEGRAM_CHAT_ID: process.env.TELEGRAM_CHAT_ID!,
-    GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID!,
-    GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET!,
-    GOOGLE_REFRESH_TOKEN: process.env.GOOGLE_REFRESH_TOKEN!,
-    TIMEZONE: process.env.TIMEZONE || "Asia/Kuala_Lumpur",
-    GOOGLE_CALENDAR_ID: process.env.GOOGLE_CALENDAR_ID || "primary",
-  };
-
-  // Validate required env vars
-  const required = ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN"];
-  for (const key of required) {
-    if (!process.env[key]) {
-      console.error(`❌ Missing required env var: ${key}`);
-      process.exit(1);
-    }
-  }
+  const config = loadConfig();
 
   // Initialize Google Calendar API
   const auth = new google.auth.OAuth2(
@@ -43,15 +28,9 @@ async function main() {
   // Initialize Telegram Bot
   const bot = new TelegramBot(config.TELEGRAM_BOT_TOKEN);
 
-  // Get tomorrow's date range
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  
-  const timeMin = new Date(tomorrow);
-  timeMin.setHours(0, 0, 0, 0);
-  
-  const timeMax = new Date(tomorrow);
-  timeMax.setHours(23, 59, 59, 999);
+  // "Today" in the user's timezone (workflow runs at 02:00 UTC+8 = 18:00 UTC).
+  // Never use new Date().setHours()/setDate(): those use the host's local timezone (UTC on GitHub Actions).
+  const { start: timeMin, end: timeMax } = getZonedDayRange(config.TIMEZONE, 0);
 
   try {
     // Fetch events
@@ -59,6 +38,7 @@ async function main() {
       calendarId: config.GOOGLE_CALENDAR_ID,
       timeMin: timeMin.toISOString(),
       timeMax: timeMax.toISOString(),
+      timeZone: config.TIMEZONE,
       singleEvents: true,
       orderBy: "startTime",
       maxResults: 50,
@@ -75,7 +55,7 @@ async function main() {
     }));
 
     // Format message
-    const dateStr = format(tomorrow, "EEEE, MMMM d", { timeZone: config.TIMEZONE });
+    const dateStr = formatInTimeZone(timeMin, config.TIMEZONE, "EEEE, MMMM d");
     let message: string;
 
     if (events.length === 0) {
@@ -98,7 +78,8 @@ async function main() {
     await bot.sendMessage(config.TELEGRAM_CHAT_ID, message, { parse_mode: "HTML" });
     console.log("✅ Daily notification sent successfully");
     console.log(`📅 Events found: ${events.length}`);
-    
+    console.log(`🕒 Window: ${timeMin.toISOString()} → ${timeMax.toISOString()} (${config.TIMEZONE})`);
+
   } catch (error: any) {
     console.error("❌ Error:", error.message);
     // Try to send error notification
@@ -119,14 +100,22 @@ function escapeHtml(text: string): string {
 }
 
 function formatEvent(event: CalendarEvent, userTimezone: string): string {
-  const start = event.start.dateTime ? new Date(event.start.dateTime) : event.start.date ? new Date(event.start.date) : new Date();
-  const end = event.end.dateTime ? new Date(event.end.dateTime) : event.end.date ? new Date(event.end.date) : new Date();
+  const start = event.start.dateTime
+    ? parseEventDate(event.start.dateTime, userTimezone)
+    : event.start.date
+      ? parseEventDate(event.start.date, userTimezone)
+      : new Date();
+  const end = event.end.dateTime
+    ? parseEventDate(event.end.dateTime, userTimezone)
+    : event.end.date
+      ? parseEventDate(event.end.date, userTimezone)
+      : new Date();
   const isAllDay = !event.start.dateTime;
-  
-  const timeStr = isAllDay 
+
+  const timeStr = isAllDay
     ? "🗓️ All day"
-    : `⏰ ${format(start, "HH:mm", { timeZone: userTimezone })} - ${format(end, "HH:mm", { timeZone: userTimezone })}`;
-  
+    : `⏰ ${formatInTimeZone(start, userTimezone, "HH:mm")} - ${formatInTimeZone(end, userTimezone, "HH:mm")}`;
+
   const location = event.location ? ` 📍 ${escapeHtml(event.location)}` : "";
   return `• <b>${escapeHtml(event.summary)}</b>
   ${timeStr}${location}`;

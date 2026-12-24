@@ -28,12 +28,13 @@ export class CalendarClient {
     this.calendar = google.calendar({ version: "v3", auth });
   }
 
-  async listEvents(timeMin: string, timeMax: string): Promise<CalendarEvent[]> {
+  async listEvents(timeMin: string, timeMax: string, timeZone?: string): Promise<CalendarEvent[]> {
     try {
       const response = await this.calendar.events.list({
         calendarId: this.calendarId,
         timeMin,
         timeMax,
+        timeZone,
         singleEvents: true,
         orderBy: "startTime",
         maxResults: 50,

@@ -2,7 +2,8 @@ import TelegramBot from "node-telegram-bot-api";
 import { CalendarClient } from "../calendar/client.js";
 import { loadConfig } from "../config.js";
 import { formatHelp } from "./commands.js";
-import { format } from "date-fns-tz";
+import { formatInTimeZone } from "date-fns-tz";
+import { getZonedDayRange, parseEventDate } from "../timezone.js";
 
 export class BotHandlers {
   private bot: TelegramBot;
@@ -31,15 +32,15 @@ export class BotHandlers {
     // Commands
     this.bot.onText(/\/start/, () => this.handleStart());
     this.bot.onText(/\/help/, () => this.handleHelp());
-    this.bot.onText(/\/events/, () => this.handleEvents(7));
-    this.bot.onText(/\/today/, () => this.handleEvents(1));
-    this.bot.onText(/\/tomorrow/, () => this.handleEvents(2));
+    this.bot.onText(/\/events/, () => this.handleEvents(0, 7));
+    this.bot.onText(/\/today/, () => this.handleEvents(0, 1));
+    this.bot.onText(/\/tomorrow/, () => this.handleEvents(1, 1));
     this.bot.onText(/\/calendars/, () => this.handleCalendars());
 
     // Natural language
-    this.bot.onText(/(?:what'?s|show).*(?:calendar|events|schedule)/i, () => this.handleEvents(7));
-    this.bot.onText(/(?:what'?s|show).*(?:tomorrow|tmr)/i, () => this.handleEvents(2));
-    this.bot.onText(/(?:what'?s|show).*(?:today|today'?s)/i, () => this.handleEvents(1));
+    this.bot.onText(/(?:what'?s|show).*(?:calendar|events|schedule)/i, () => this.handleEvents(0, 7));
+    this.bot.onText(/(?:what'?s|show).*(?:tomorrow|tmr)/i, () => this.handleEvents(1, 1));
+    this.bot.onText(/(?:what'?s|show).*(?:today|today'?s)/i, () => this.handleEvents(0, 1));
   }
 
   private async handleStart(): Promise<void> {
@@ -50,15 +51,16 @@ export class BotHandlers {
     await this.sendAuthorized(formatHelp());
   }
 
-  private async handleEvents(days: number): Promise<void> {
+  private async handleEvents(dayOffset: number, numDays: number): Promise<void> {
     await this.sendAuthorized("📅 Fetching events...");
     try {
-      const now = new Date();
-      const timeMin = now.toISOString();
-      const timeMax = new Date(now.getTime() + days * 24 * 60 * 60 * 1000).toISOString();
-      
-      const events = await this.calendar.listEvents(timeMin, timeMax);
-      await this.sendAuthorized(this.formatEvents(events, days));
+      const { start, end } = getZonedDayRange(this.config.TIMEZONE, dayOffset, numDays);
+      const events = await this.calendar.listEvents(
+        start.toISOString(),
+        end.toISOString(),
+        this.config.TIMEZONE
+      );
+      await this.sendAuthorized(this.formatEvents(events, dayOffset, numDays));
     } catch (e: any) {
       await this.sendAuthorized(`❌ Error: ${e.message}`);
     }
@@ -88,24 +90,24 @@ export class BotHandlers {
       .replace(/"/g, "&quot;");
   }
 
-  private formatEvents(events: any[], days: number): string {
+  private formatEvents(events: any[], dayOffset: number, numDays: number): string {
     if (events.length === 0) {
-      const label = days === 1 ? "today" : days === 2 ? "tomorrow" : `next ${days} days`;
+      const label = dayOffset === 0 && numDays === 1 ? "today" : dayOffset === 1 && numDays === 1 ? "tomorrow" : `next ${numDays} days`;
       return `📅 No events ${label}.`;
     }
-    const label = days === 1 ? "Today" : days === 2 ? "Tomorrow" : `Next ${days} Days`;
-    return `📅 <b>${label}</b> (${events.length} events)\n\n` + 
+    const label = dayOffset === 0 && numDays === 1 ? "Today" : dayOffset === 1 && numDays === 1 ? "Tomorrow" : `Next ${numDays} Days`;
+    return `📅 <b>${label}</b> (${events.length} events)\n\n` +
       events.slice(0, 20).map((e: any) => this.formatEvent(e)).join("\n\n");
   }
 
   private formatEvent(e: any): string {
-    const start = e.start.dateTime ? new Date(e.start.dateTime) : new Date(e.start.date);
-    const end = e.end.dateTime ? new Date(e.end.dateTime) : new Date(e.end.date);
+    const start = parseEventDate(e.start.dateTime || e.start.date, this.config.TIMEZONE);
+    const end = parseEventDate(e.end.dateTime || e.end.date, this.config.TIMEZONE);
     const isAllDay = !e.start.dateTime;
-    const timeStr = isAllDay 
+    const timeStr = isAllDay
       ? "🗓️ All day"
-      : `⏰ ${format(start, "HH:mm", { timeZone: this.config.TIMEZONE })} - ${format(end, "HH:mm", { timeZone: this.config.TIMEZONE })}`;
-    const dateStr = format(start, "EEEE, MMM d", { timeZone: this.config.TIMEZONE });
+      : `⏰ ${formatInTimeZone(start, this.config.TIMEZONE, "HH:mm")} - ${formatInTimeZone(end, this.config.TIMEZONE, "HH:mm")}`;
+    const dateStr = formatInTimeZone(start, this.config.TIMEZONE, "EEEE, MMM d");
     const location = e.location ? `\n📍 ${this.escapeHtml(e.location)}` : "";
     const desc = e.description ? `\n📝 ${this.escapeHtml(e.description.slice(0, 100))}` : "";
     return `<b>${this.escapeHtml(e.summary)}</b>\n📅 ${dateStr} ${timeStr}${location}${desc}`;

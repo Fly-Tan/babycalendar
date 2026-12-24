@@ -1,12 +1,15 @@
 import { z } from "zod";
 import * as fs from "fs";
 import * as path from "path";
-import * as os from "os";
+import { isValidTimeZone } from "./timezone.js";
 
 const EnvSchema = z.object({
   TELEGRAM_BOT_TOKEN: z.string().min(1),
   TELEGRAM_CHAT_ID: z.string().min(1),
-  TIMEZONE: z.string().default("Asia/Kuala_Lumpur"),
+  TIMEZONE: z
+    .string()
+    .default("Asia/Kuala_Lumpur")
+    .refine(isValidTimeZone, "TIMEZONE must be an IANA name like Asia/Kuala_Lumpur (not UTC+8)"),
   NOTIFICATION_HOUR: z.coerce.number().int().min(0).max(23).default(9),
   NOTIFICATION_MINUTE: z.coerce.number().int().min(0).max(59).default(0),
   GOOGLE_CALENDAR_ID: z.string().default("primary"),

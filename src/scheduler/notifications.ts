@@ -1,7 +1,8 @@
 import cron from "node-cron";
 import { CalendarClient } from "../calendar/client.js";
 import TelegramBot from "node-telegram-bot-api";
-import { format } from "date-fns-tz";
+import { formatInTimeZone } from "date-fns-tz";
+import { getZonedDayRange, parseEventDate } from "../timezone.js";
 
 interface SchedulerConfig {
   TIMEZONE: string;
@@ -44,20 +45,16 @@ export class NotificationScheduler {
   private async runNotificationJob(): Promise<void> {
     console.log("🔔 Running daily notification check...");
     try {
-      const tomorrow = new Date();
-      tomorrow.setDate(tomorrow.getDate() + 1);
-      
-      const timeMin = new Date(tomorrow);
-      timeMin.setHours(0, 0, 0, 0);
-      
-      const timeMax = new Date(tomorrow);
-      timeMax.setHours(23, 59, 59, 999);
-      
-      const events = await this.calendar.listEvents(timeMin.toISOString(), timeMax.toISOString());
-      
-      const message = events.length === 0 
-        ? this.formatNoEventsMessage(tomorrow)
-        : this.formatEventsMessage(events, tomorrow);
+      const { start: timeMin, end: timeMax } = getZonedDayRange(this.config.TIMEZONE, 1);
+      const events = await this.calendar.listEvents(
+        timeMin.toISOString(),
+        timeMax.toISOString(),
+        this.config.TIMEZONE
+      );
+
+      const message = events.length === 0
+        ? this.formatNoEventsMessage(timeMin)
+        : this.formatEventsMessage(events, timeMin);
       
       await this.sendNotification(message);
       
@@ -85,12 +82,12 @@ export class NotificationScheduler {
   }
 
   private formatNoEventsMessage(date: Date): string {
-    const dateStr = format(date, "EEEE, MMMM d", { timeZone: this.config.TIMEZONE });
+    const dateStr = formatInTimeZone(date, this.config.TIMEZONE, "EEEE, MMMM d");
     return `📅 <b>Tomorrow's Schedule (${dateStr})</b>\n\n✨ No events scheduled! Enjoy your free day.`;
   }
 
   private formatEventsMessage(events: any[], date: Date): string {
-    const dateStr = format(date, "EEEE, MMMM d", { timeZone: this.config.TIMEZONE });
+    const dateStr = formatInTimeZone(date, this.config.TIMEZONE, "EEEE, MMMM d");
     let message = `📅 <b>Tomorrow's Schedule (${dateStr})</b>\n\n`;
     
     for (const event of events.slice(0, 15)) {
@@ -105,13 +102,13 @@ export class NotificationScheduler {
   }
 
   private formatEventLine(event: any): string {
-    const start = event.start.dateTime ? new Date(event.start.dateTime) : new Date(event.start.date);
-    const end = event.end.dateTime ? new Date(event.end.dateTime) : new Date(event.end.date);
+    const start = parseEventDate(event.start.dateTime || event.start.date, this.config.TIMEZONE);
+    const end = parseEventDate(event.end.dateTime || event.end.date, this.config.TIMEZONE);
     const isAllDay = !event.start.dateTime;
-    
-    const timeStr = isAllDay 
+
+    const timeStr = isAllDay
       ? "🗓️ All day"
-      : `⏰ ${format(start, "HH:mm", { timeZone: this.config.TIMEZONE })} - ${format(end, "HH:mm", { timeZone: this.config.TIMEZONE })}`;
+      : `⏰ ${formatInTimeZone(start, this.config.TIMEZONE, "HH:mm")} - ${formatInTimeZone(end, this.config.TIMEZONE, "HH:mm")}`;
     
     const location = event.location ? ` 📍 ${this.escapeHtml(event.location)}` : "";
     return `• <b>${this.escapeHtml(event.summary)}</b>\n  ${timeStr}${location}`;
