@@ -5,6 +5,10 @@ on:
     # 2 AM GMT+8 = 18:00 UTC
     - cron: '0 18 * * *'
   workflow_dispatch:  # Manual trigger
+  push:  # TEMPORARY: for live verification, removed after test
+    branches: [master]
+    paths-ignore:
+      - '.github/workflows/daily-notification.yml'
 
 jobs:
   notify:
