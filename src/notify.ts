@@ -82,6 +82,9 @@ async function main() {
 
   } catch (error: any) {
     console.error("❌ Error:", error.message);
+    if (error?.response?.data) {
+      console.error("❌ Details:", JSON.stringify(error.response.data));
+    }
     // Try to send error notification
     try {
       const bot = new TelegramBot(config.TELEGRAM_BOT_TOKEN);
